@@ -664,6 +664,19 @@ func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imag
 		}
 	}
 
+	isLocal := imageref.IsLocalImage(inspectResponse.InspectResponse) || isLocalBuildImageRef(imageRef, composeBuildRefs)
+	// Some locally exported images also carry a pull identity. Only override
+	// that identity for an explicitly configured repository with build evidence.
+	if !isLocal && referenceErr == nil && inspectResponse.Identity != nil && len(inspectResponse.Identity.Build) > 0 {
+		repository := requested.RegistryHost + "/" + requested.Repository
+		for configured := range strings.SplitSeq(s.settingsService.GetSettingsConfig().LocalBuildRepositories.Value, ",") {
+			if strings.TrimSpace(configured) == repository {
+				isLocal = true
+				break
+			}
+		}
+	}
+
 	repo, tag := extractRepoAndTagFromImage(inspectResponse.InspectResponse, s.parseImageReference(imageRef))
 	created, createdErr := time.Parse(time.RFC3339Nano, inspectResponse.Created)
 	if createdErr != nil {
@@ -678,7 +691,7 @@ func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imag
 		AllDigests:        kit.Ternary(len(allDigests) > 0, allDigests, []string{inspectResponse.ID}),
 		RepositoryDigests: repositoryDigests,
 		RepoTags:          inspectResponse.RepoTags,
-		IsLocalBuild:      imageref.IsLocalImage(inspectResponse.InspectResponse) || isLocalBuildImageRef(imageRef, composeBuildRefs),
+		IsLocalBuild:      isLocal,
 		Version:           strings.TrimSpace(kit.FromPtr(inspectResponse.Config).Labels[registry.OCIImageVersionLabel]),
 		Created:           created,
 		Platform: v1.Platform{

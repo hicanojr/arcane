@@ -545,10 +545,26 @@ func TestImageUpdateService_InspectLocalImageSnapshot_IsLocalBuild(t *testing.T)
 	const repoDigest = "local-only@sha256:58fce97e65265c70d915f320949981079c7de4ef5c55f5f19642246401fb1d37"
 
 	tests := []struct {
-		inspect image.InspectResponse
-		name    string
-		want    bool
+		inspect    image.InspectResponse
+		configured string
+		name       string
+		want       bool
 	}{
+		{
+			name:       "locally built in configured repository with a pull identity",
+			configured: "docker.io/library/other, docker.io/library/local-only",
+			inspect: image.InspectResponse{RepoDigests: []string{repoDigest}, Identity: &image.Identity{
+				Build: []image.BuildIdentity{{Ref: "build-ref"}}, Pull: []image.PullIdentity{{Repository: "docker.io/library/local-only"}},
+			}},
+			want: true,
+		},
+		{
+			name:       "mixed identity in a different repository",
+			configured: "docker.io/library/local-only-other",
+			inspect: image.InspectResponse{RepoDigests: []string{repoDigest}, Identity: &image.Identity{
+				Build: []image.BuildIdentity{{Ref: "build-ref"}}, Pull: []image.PullIdentity{{Repository: "docker.io/library/local-only"}},
+			}},
+		},
 		{
 			name: "classic store image without repo digests",
 			inspect: image.InspectResponse{
@@ -580,7 +596,8 @@ func TestImageUpdateService_InspectLocalImageSnapshot_IsLocalBuild(t *testing.T)
 			want: true,
 		},
 		{
-			name: "containerd store image pulled from a registry",
+			name:       "containerd store image pulled from a registry",
+			configured: "docker.io/library/local-only",
 			inspect: image.InspectResponse{
 				ID:          "sha256:local-only-image",
 				RepoTags:    []string{"local-only:latest"},
@@ -608,7 +625,8 @@ func TestImageUpdateService_InspectLocalImageSnapshot_IsLocalBuild(t *testing.T)
 			}))
 			t.Cleanup(server.Close)
 
-			svc := &ImageUpdateService{dockerService: newImageUpdateTestDockerService(t, server)}
+			t.Setenv("ARCANE_LOCAL_BUILD_REPOSITORIES", tt.configured)
+			svc := &ImageUpdateService{dockerService: newImageUpdateTestDockerService(t, server), settingsService: newImageUpdateDefaultSettingsService(t)}
 			snapshot, err := svc.inspectLocalImageSnapshot(t.Context(), "local-only:latest", map[string]struct{}{})
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, snapshot.IsLocalBuild)
