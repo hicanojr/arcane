@@ -86,9 +86,9 @@ export class DashboardLiveStats {
 	}
 
 	sync(environments: Environment[]) {
-		const activeEnvironmentIds = environments.map((environment) => environment.id);
+		const activeEnvironmentIds = new Set(environments.map((environment) => environment.id));
 		for (const environmentId of Object.keys(this.#byEnvironmentId)) {
-			if (!activeEnvironmentIds.includes(environmentId)) {
+			if (!activeEnvironmentIds.has(environmentId)) {
 				this.#remove(environmentId);
 			}
 		}

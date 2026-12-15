@@ -161,6 +161,7 @@ export interface CollapsedActivity {
 	key: string;
 	activity: Activity;
 	ids: string[];
+	failures: Activity[];
 }
 
 export interface EnvironmentJob {
@@ -227,8 +228,10 @@ export function collapseActivities(activities: Activity[]): CollapsedActivity[] 
 			activity.status,
 			activity.sourceEnvironmentId || activity.environmentId
 		].join('|');
-		const existing = groups.get(key);
-		groups.set(key, existing ? { ...existing, ids: [...existing.ids, activity.id] } : { key, activity, ids: [activity.id] });
+		const group: CollapsedActivity = groups.get(key) ?? { key, activity, ids: [], failures: [] };
+		group.ids.push(activity.id);
+		if (activity.status === 'failed') group.failures.push(activity);
+		groups.set(key, group);
 	}
 	return [...groups.values()];
 }
@@ -284,32 +287,32 @@ function failedJobAndRepeatedFailureItems(sources: AttentionSources): AttentionI
 			activityKey: group?.key
 		})),
 		...failedGroups
-			.filter((group) => {
-				const failedAt = parseInstant(group.activity.endedAt || group.activity.startedAt);
-				return (
-					!jobGroupKeys.has(group.key) &&
-					group.ids.length >= REPEATED_FAILURE_THRESHOLD &&
-					failedAt !== null &&
-					Temporal.Instant.compare(failedAt, cutoff) >= 0
-				);
-			})
-			.map(({ key, activity, ids }): AttentionItem => {
+			.filter((group) => !jobGroupKeys.has(group.key))
+			.flatMap(({ key, failures }): AttentionItem[] => {
+				const recent = failures.filter((failure) => {
+					const at = parseInstant(failure.endedAt || failure.startedAt);
+					return at !== null && Temporal.Instant.compare(at, cutoff) >= 0 && Temporal.Instant.compare(at, sources.now) <= 0;
+				});
+				const activity = recent[0];
+				if (!activity || recent.length < REPEATED_FAILURE_THRESHOLD) return [];
 				const environmentId = activity.sourceEnvironmentId || activity.environmentId;
 				const title = activityTitle(activity);
 				const target = activityTarget(activity);
 				const timestamp = activity.endedAt || activity.startedAt;
-				return {
-					key: `failing:${key}`,
-					severity: 'critical',
-					environmentId,
-					title: m.job_failed({ job: target ? `${title} ${target}` : title }),
-					detail: activity.error || formatRelativeTime(timestamp),
-					timestamp,
-					actionLabel: m.common_view(),
-					target: { kind: 'link', href: failingActivityHref(activity, environmentId) },
-					count: ids.length,
-					activityKey: key
-				};
+				return [
+					{
+						key: `failing:${key}`,
+						severity: 'critical',
+						environmentId,
+						title: m.job_failed({ job: target ? `${title} ${target}` : title }),
+						detail: activity.error || formatRelativeTime(timestamp),
+						timestamp,
+						actionLabel: m.common_view(),
+						target: { kind: 'link', href: failingActivityHref(activity, environmentId) },
+						count: recent.length,
+						activityKey: key
+					}
+				];
 			})
 	];
 }
@@ -325,6 +328,7 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 	const latest = new Map<string, EnvironmentEvent>();
 	const failures = new Map<string, number>();
 	const started = new Map<string, number>();
+	const lastOom = new Map<string, number>();
 	for (const entry of events) {
 		const { event } = entry;
 		const at = parseInstant(event.timestamp);
@@ -337,6 +341,9 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 		const failedExit = event.type === 'container.die' && (containerExitCode(event) ?? '0') !== '0';
 		if (failedExit) failures.set(key, (failures.get(key) ?? 0) + 1);
 		if (!failedExit && event.type !== 'container.oom') continue;
+		if (event.type === 'container.oom') {
+			lastOom.set(key, Math.max(lastOom.get(key) ?? 0, at.epochMilliseconds));
+		}
 		const existing = latest.get(key);
 		if (!existing || (parseInstant(existing.event.timestamp)?.epochMilliseconds ?? 0) < at.epochMilliseconds) {
 			latest.set(key, entry);
@@ -364,7 +371,7 @@ function containerEventItems(events: EnvironmentEvent[], now: Temporal.Instant):
 	return failing.map(({ key, entry: { environmentId, event }, name: displayName }): AttentionItem => {
 		const sharedName = (nameCounts.get(`${environmentId}:${displayName}`) ?? 0) > 1;
 		const name = sharedName ? m.name_with_short_id({ name: displayName, id: (event.resourceId ?? '').slice(0, 8) }) : displayName;
-		const oom = event.type === 'container.oom';
+		const oom = event.type === 'container.oom' || (lastOom.get(key) ?? -1) > (started.get(key) ?? 0);
 		let title = m.name_exited_with_code({ name, code: containerExitCode(event) ?? '' });
 		if (oom) {
 			title = m.name_ran_out_of_memory({ name });
