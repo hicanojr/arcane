@@ -1323,7 +1323,7 @@ func TestImageUpdateService_CheckImagesPanicFailsOnlyThatImage(t *testing.T) {
 		return db.Where("type = ?", types.ActivityTypeImageUpdateCheck).First(&localActivity).Error == nil && localActivity.EndedAt != nil
 	}, 5*time.Second, 10*time.Millisecond)
 	require.Equal(t, types.ActivityStatusFailed, localActivity.Status)
-	require.Contains(t, localActivity.LatestMessage, "1 errors")
+	require.Equal(t, "Image update check completed: 1 checked, 1 error", localActivity.LatestMessage)
 }
 
 func TestImageUpdateService_CheckImages_UsesDockerHubCredentialsOnFirstAttempt(t *testing.T) {

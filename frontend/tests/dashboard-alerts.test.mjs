@@ -26,13 +26,14 @@ const { buildAttentionItems, collapseActivities } = await import('../src/routes/
 const now = Temporal.Instant.from('2026-12-14T00:00:00Z');
 const ago = (minutes) => now.subtract({ minutes }).toString();
 
-function alerts(events, ages = []) {
+function alerts(events, ages = [], error) {
 	const activities = ages.map((age, index) => ({
 		id: String(index),
 		type: 'job_run',
 		resourceId: 'job',
 		status: 'failed',
 		environmentId: 'a',
+		error,
 		endedAt: ago(age)
 	}));
 	return buildAttentionItems({
@@ -50,7 +51,17 @@ function event(type, age, environmentId = 'a') {
 }
 test('only failures inside the 24-hour window count', () => {
 	expect(alerts([], [1, 1600, 1700])).toHaveLength(0);
-	expect(alerts([], [1, 2, 1440, 1441])[0].count).toBe(3);
+	expect(alerts([], [1, 2, 1440, 1441])[0]).toMatchObject({ count: 3, countWindowHours: 24 });
+	for (const [stored, displayed] of [
+		['1 errors, 1 tag policy errors', '1 error, 1 tag policy error'],
+		['0 errors, 11 tag policy errors', '0 errors, 11 tag policy errors'],
+		['2 errors', '2 errors'],
+		['11 errors', '11 errors'],
+		['1 error', '1 error']
+	]) {
+		const prefix = 'Image update check completed: 44 checked, ';
+		expect(alerts([], [1, 2, 3], prefix + stored)[0].detail).toBe(prefix + displayed);
+	}
 });
 test('OOM stays critical through its exit in either delivery order', () => {
 	const events = [event('container.oom', 2), event('container.die', 1)];
@@ -66,4 +77,33 @@ test('restart clears the previous OOM and later exits stand alone', () => {
 test('identical container IDs in separate environments remain independent', () => {
 	const events = [event('container.oom', 3), event('container.die', 2, 'b'), event('container.start', 1, 'b')];
 	expect(alerts(events)).toMatchObject([{ environmentId: 'a', severity: 'critical' }]);
+});
+
+test('future recovery events cannot hide a real exit', () => {
+	for (const type of ['container.start', 'container.restart']) {
+		expect(alerts([event('container.die', 2), event(type, -120)])).toMatchObject([{ severity: 'warning' }]);
+	}
+});
+
+test('future failures are ignored and both boundaries of the hour are included', () => {
+	expect(alerts([event('container.die', -1), event('container.oom', -2)])).toHaveLength(0);
+	expect(alerts([event('container.die', 0), event('container.die', 60), event('container.die', 61)])).toMatchObject([
+		{ count: 2 }
+	]);
+});
+
+test('simultaneous OOM, exit and restart always preserve critical severity', () => {
+	const events = [event('container.oom', 1), event('container.die', 1), event('container.restart', 1)];
+	for (const first of events) {
+		const rest = events.filter((entry) => entry !== first);
+		for (const order of [rest, [...rest].reverse()]) {
+			expect(alerts([first, ...order])).toMatchObject([{ severity: 'critical', title: 'oom' }]);
+		}
+	}
+});
+
+test('a restart a nanosecond after an OOM clears it', () => {
+	const restart = event('container.restart', 1);
+	restart.event.timestamp = Temporal.Instant.from(restart.event.timestamp).add({ nanoseconds: 1 }).toString();
+	expect(alerts([event('container.oom', 1), restart])).toHaveLength(0);
 });

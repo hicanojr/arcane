@@ -35,6 +35,7 @@
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import { cn } from '#lib/utils.js';
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
+	import { trackOverflow } from '#lib/utils/overflow.js';
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 
 	import { getUsageTone } from '../../containers/container-table.helpers';
@@ -49,6 +50,8 @@
 		getLiveStatsState: (environmentId: string) => { stats: SystemStats | null } | null;
 		getLiveStatsStatus: (environment: Environment) => DashboardLiveStatsStatus;
 	} = $props();
+	const scrollHintId = $props.id();
+	let canScrollHorizontally = $state(false);
 	const showVulnerabilities = $derived(rows.some((row) => featureStore.isEnabled('vulnerabilityManagement', row.environment.id)));
 	const showPods = $derived(rows.some((row) => row.podCount !== null));
 	const headCell =
@@ -115,7 +118,17 @@
 	{/if}
 {/snippet}
 
-<div class="overflow-x-auto">
+{#if canScrollHorizontally}
+	<p id={scrollHintId} class="mb-1 text-xs text-muted-foreground">{m.agents_table_scroll_hint()}</p>
+{/if}
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable table needs keyboard focus for arrow-key scrolling.) -->
+<div
+	{@attach trackOverflow(({ left, right }) => (canScrollHorizontally = left || right))}
+	role={canScrollHorizontally ? 'region' : undefined}
+	aria-labelledby={canScrollHorizontally ? scrollHintId : undefined}
+	tabindex={canScrollHorizontally ? 0 : undefined}
+	class="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+>
 	<table class="w-full text-sm">
 		<thead>
 			<tr class="border-b border-border/40">

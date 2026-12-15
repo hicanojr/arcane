@@ -46,22 +46,33 @@
 					{/each}
 				</div>
 				<div
-					class={cn(
-						'absolute inset-y-0 left-0 w-(--meter) rounded-full bg-gradient-to-r transition-all duration-700 ease-out motion-reduce:transition-none',
-						'from-current/65 to-current'
-					)}
-					style={`--meter: ${meterPercent}%`}
+					class="meter-motion absolute inset-0 origin-left rounded-full bg-gradient-to-r from-current/65 to-current duration-700 ease-out"
+					style:--meter-transform={`scaleX(${meterPercent / 100})`}
 				></div>
 				{#if meterPercent > 0}
 					<div
-						class={cn(
-							'absolute top-1/2 left-(--meter) size-2 -translate-x-1 -translate-y-1/2 rounded-full ring-2 ring-background transition-all duration-700 ease-out motion-reduce:transition-none',
-							'bg-current'
-						)}
-						style={`--meter: ${meterPercent}%`}
-					></div>
+						class="meter-motion pointer-events-none absolute inset-0 duration-700 ease-out"
+						style:--meter-transform={`translateX(${meterPercent}%)`}
+					>
+						<span
+							class="absolute top-1/2 left-0 size-2 -translate-x-1 -translate-y-1/2 rounded-full bg-current ring-2 ring-background"
+						></span>
+					</div>
 				{/if}
 			</div>
 		</div>
 	{/if}
 </div>
+
+<style>
+	.meter-motion {
+		transform: var(--meter-transform);
+		transition-property: none;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.meter-motion {
+			transition-property: transform;
+		}
+	}
+</style>

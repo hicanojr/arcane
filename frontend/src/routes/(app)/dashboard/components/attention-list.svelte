@@ -30,6 +30,12 @@
 	const previewLimit = $derived(isTablet.current ? 2 : 5);
 	const visibleItems = $derived(expanded ? sortedItems : sortedItems.slice(0, previewLimit));
 
+	const severityLabels = {
+		critical: m.vuln_severity_critical,
+		warning: m.warning,
+		info: m.info
+	} satisfies Record<AttentionSeverity, () => string>;
+
 	const severityDotClass: Record<AttentionSeverity, string> = {
 		critical: 'bg-destructive',
 		warning: 'bg-warning',
@@ -60,14 +66,19 @@
 		<ul class="divide-y divide-border/40">
 			{#each visibleItems as item (item.key)}
 				<li class="-mx-2 grid grid-cols-icon-content-action items-start gap-3 rounded-md hover-glow px-2 py-2.5">
-					<span class={cn('mt-1.5 size-2 shrink-0 rounded-full', severityDotClass[item.severity])}></span>
+					<span aria-hidden="true" class={cn('mt-1.5 size-2 shrink-0 rounded-full', severityDotClass[item.severity])}></span>
 					<span class="min-w-0 space-y-1">
-						<span class="flex min-w-0 items-center gap-1.5">
+						<span class="block text-xs font-medium text-foreground">{severityLabels[item.severity]()}</span>
+						<span class="flex min-w-0 flex-wrap items-center gap-1.5">
 							<span class="line-clamp-2 text-sm font-medium wrap-break-word sm:line-clamp-1" title={item.fullId}
 								>{item.title}</span
 							>
 							{#if item.count && item.count > 1}
-								<Badge variant="gray" size="xs">{m.times_count({ count: item.count })}</Badge>
+								<Badge variant="gray" size="xs"
+									>{item.countWindowHours
+										? m.dashboard_count_in_past_hours({ count: item.count, hours: item.countWindowHours })
+										: m.times_count({ count: item.count })}</Badge
+								>
 							{/if}
 						</span>
 						<EnvironmentCell value={item.environmentId} />

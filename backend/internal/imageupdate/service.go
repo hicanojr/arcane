@@ -1661,8 +1661,8 @@ func (s *ImageUpdateService) finalizeImageCheck(ctx context.Context, t flow.Task
 	}
 	outcome := types.SchedulerOutcome{
 		Status: kit.Ternary(len(targets) > 0, types.RunStatusPartial, types.RunStatusSucceeded),
-		Message: fmt.Sprintf("Image update check completed: %d checked, %d errors", checked, failed) +
-			kit.Ternary(len(tagged.Failures) > 0, fmt.Sprintf(", %d tag policy errors", len(tagged.Failures)), ""),
+		Message: fmt.Sprintf("Image update check completed: %d checked, %d %s", checked, failed, kit.Ternary(failed == 1, "error", "errors")) +
+			kit.Ternary(len(tagged.Failures) > 0, fmt.Sprintf(", %d tag policy %s", len(tagged.Failures), kit.Ternary(len(tagged.Failures) == 1, "error", "errors")), ""),
 		Targets: targets,
 	}
 	slog.InfoContext(ctx, "Image update check completed", "totalImages", checked, "failedImages", failed, "failedContainers", len(tagged.Failures))
